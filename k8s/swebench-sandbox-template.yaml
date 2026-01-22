@@ -1,0 +1,84 @@
+apiVersion: agents.x-k8s.io/v1alpha1
+kind: Sandbox
+metadata:
+  name: swebench-runner-template # This will be overridden
+  namespace: agent-sandbox      # Or your preferred namespace
+spec:
+  replicas: 1
+  shutdownPolicy: Delete # Automatically delete Sandbox CR and Pod
+  ttlSecondsAfterFinished: 300 # Cleanup completed/failed pods after 5 minutes
+  template:
+    spec:
+      containers:
+        - name: runner
+          image: glottman/swebench-runner:latest # <--- IMPORTANT: Replace with your actual image
+          command:
+            - "/bin/bash"
+            - "-c"
+            - |
+              #!/bin/bash
+              set -e # Exit on error
+              echo "--- SWE-Bench Runner Start ---"
+
+              # Variables will be injected as environment variables
+              echo "INSTANCE_ID: $INSTANCE_ID"
+              echo "REPO_URL: $REPO_URL"
+              echo "COMMIT_HASH: $COMMIT_HASH"
+              echo "TEST_COMMAND: $TEST_COMMAND"
+
+              if [ -z "$INSTANCE_ID" ] || [ -z "$REPO_URL" ] || [ -z "$COMMIT_HASH" ] || [ -z "$TEST_COMMAND" ] || [ -z "$PATCH_CONTENT" ]; then
+                echo "ERROR: Missing one or more required environment variables."
+                exit 1
+              fi
+
+              WORKSPACE=/workspace
+              rm -rf $WORKSPACE
+              mkdir -p $WORKSPACE
+
+              echo "--- Cloning Repo ---"
+              if ! git clone --depth 1 $REPO_URL $WORKSPACE; then
+                  echo "GIT_CLONE_FAILED"
+                  exit 1
+              fi
+              cd $WORKSPACE
+
+              echo "--- Checking out Commit ---"
+              if ! git fetch --depth 1 origin $COMMIT_HASH; then
+                  echo "GIT_FETCH_FAILED"
+                  exit 1
+              fi
+              if ! git checkout $COMMIT_HASH; then
+                  echo "GIT_CHECKOUT_FAILED"
+                  exit 1
+              fi
+
+              echo "--- Applying Patch ---"
+              echo "$PATCH_CONTENT" > patch.diff
+              if git apply -v patch.diff; then
+                  echo "Patch applied successfully."
+                  echo "--- Running Tests ---"
+                  eval "$TEST_COMMAND"
+                  TEST_RES=$?
+                  echo "TEST_RESULT:$TEST_RES"
+                  exit $TEST_RES
+              else
+                  echo "Patch application failed."
+                  # git apply --check patch.diff
+                  echo "TEST_RESULT:PATCH_FAILED"
+                  exit 1
+              fi
+              echo "--- SWE-Bench Runner End ---"
+          env:
+            - name: INSTANCE_ID
+              value: "default-instance" # Placeholder
+            - name: REPO_URL
+              value: "default-repo-url" # Placeholder
+            - name: COMMIT_HASH
+              value: "default-commit" # Placeholder
+            - name: TEST_COMMAND
+              value: "echo 'No tests run'" # Placeholder
+            - name: PATCH_CONTENT
+              value: "default-patch" # Placeholder
+            - name: GIT_TERMINAL_PROMPT
+              value: "0"
+      restartPolicy: Never

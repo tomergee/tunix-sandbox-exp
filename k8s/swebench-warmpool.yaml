@@ -1,0 +1,38 @@
+capiVersion: agents.x-k8s.io/v1alpha1
+kind: Sandbox
+metadata:
+  name: swebench-warmpool
+  namespace: agent-sandbox
+spec:
+  replicas: 3 # Adjust warm pool size as needed
+  selector:
+    matchLabels:
+      app: swebench-runner
+      pool: warm
+  template:
+    metadata:
+      labels:
+        app: swebench-runner
+        pool: warm
+        status: free # Initial status
+    spec:
+      containers:
+        - name: runner
+          image: glottman/swebench-runner:latest # <--- IMPORTANT: Replace with your actual image
+          command:
+            - "/bin/sh"
+            - "-c"
+            - |
+              echo "SWE-Bench runner warm pod ready."
+              trap 'exit 0' TERM
+              while true; do sleep 86400; done
+          securityContext:
+             privileged: false # Adjust if necessary
+          volumeMounts:
+            - name: dshm
+              mountPath: /dev/shm
+      volumes:
+        - name: dshm
+          emptyDir:
+            medium: Memory
+      restartPolicy: Always
